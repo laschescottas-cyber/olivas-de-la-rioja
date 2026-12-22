@@ -167,6 +167,11 @@ img { display: block; }
 .ramita [aria-current="step"] .oliva { fill: var(--oro); stroke: var(--oro); }
 .ramita [aria-current="step"] .hoja { fill: #6E7F52; opacity: 1; }
 
+.musica { position: fixed; z-index: 11; top: calc(10px + env(safe-area-inset-top)); right: 12px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; color: var(--oro-claro); background: rgba(14,19,15,.55); }
+.musica.clara { color: var(--oliva); background: transparent; }
+.musica svg { width: 24px; height: 24px; }
+.musica .tachado { display: none; }
+.musica[aria-pressed="false"] .tachado { display: block; }
 #destellos { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
 .sin-js { position: fixed; inset: auto 0 0; z-index: 30; padding: 20px; background: var(--crema); color: var(--tinta); text-align: center; }
 
@@ -209,6 +214,7 @@ img { display: block; }
   .prod-caja > h2 { font-size: 1.2rem; }
   .mensaje-caja { padding-block: 14px; }
   .deseo { min-height: 0; padding: 24px; }
+  .mensaje-caja { padding-right: 70px; }
   .cierre-caja { padding-block: 14px; gap: 8px; }
   #cierre { grid-template: 1fr / 1fr; }
   #cierre h2 { font-size: 1.7rem; }
@@ -309,6 +315,9 @@ img { display: block; }
   <ol class="ramita" id="ramita"></ol>
   <button class="nav" id="siguiente" type="button">Siguiente</button>
 </nav>
+<button class="musica" id="musica" type="button" aria-label="Música" aria-pressed="false" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><ellipse cx="6.500" cy="18" rx="2.500" ry="2" fill="currentColor"/><ellipse cx="17.500" cy="16" rx="2.500" ry="2" fill="currentColor"/><path class="tachado" d="M3 3l18 18"/></svg>
+</button>
 <canvas id="destellos" aria-hidden="true"></canvas>
 <noscript><div class="sin-js">¡Felices Fiestas de parte de Olivas de La Rioja! <a href="https://laschescottas-cyber.github.io/olivas-de-la-rioja/">Ir a la tienda online</a></div></noscript>
 
@@ -343,6 +352,12 @@ const CONFIG = {
 
   // CÓDIGO DE DESCUENTO: poné activo: true y completá el código para mostrarlo
   descuento: { activo: false, codigo: '', texto: 'Tu código de descuento para estas fiestas' },
+
+  // MÚSICA: arranca al tocar "Abrir tarjeta". activa: false la saca por completo
+  //   volumen: de 0 a 1
+  //   archivo: '' toca "Noche de Paz" en cajita de música (dominio público, sin archivos).
+  //            Para usar otra: 'musica.mp3' en esta misma carpeta (que tenga los derechos libres)
+  musica: { activa: true, volumen: 0.5, archivo: '' },
 
   // DESEOS: se muestra uno al azar
   deseos: [
@@ -444,6 +459,8 @@ NOMBRES.forEach((nombre, i) => {
 
 /* --- Navegación --- */
 function pintarBarra() {
+  $('musica').hidden = paso === 0 || !CONFIG.musica.activa;
+  $('musica').classList.toggle('clara', paso === 1);
   $('barra').classList.toggle('oculta', paso === 0);
   $('barra').inert = paso === 0;
   $('barra').classList.toggle('clara', paso === 1);
@@ -491,6 +508,7 @@ function retroceder() {
 
 function abrir() {
   if (ocupado) return;
+  if (!musicaElegida) ponerMusica(true);
   if (pocoMovimiento) return irA(1);
   ocupado = true;
   $('sobre').classList.add('abriendo');
@@ -540,6 +558,62 @@ $('copiar').onclick = async () => {
   try { await navigator.clipboard.writeText(CONFIG.descuento.codigo); $('copiar').textContent = 'Código copiado'; }
   catch { $('copiar').textContent = 'Mantené apretado el código para copiarlo'; }
 };
+
+/* --- Música --- */
+// "Noche de Paz" (F. X. Gruber, 1818): [nota MIDI, duración en corcheas]
+const MELODIA = [[79,1.5],[81,.5],[79,1],[76,3],[79,1.5],[81,.5],[79,1],[76,3],[86,2],[86,1],[83,3],[84,2],[84,1],[79,3],
+  [81,2],[81,1],[84,1.5],[83,.5],[81,1],[79,1.5],[81,.5],[79,1],[76,3],[81,2],[81,1],[84,1.5],[83,.5],[81,1],[79,1.5],[81,.5],[79,1],[76,3],
+  [86,2],[86,1],[89,1.5],[86,.5],[83,1],[84,3],[88,3],[84,1.5],[79,.5],[76,1],[79,1.5],[77,.5],[74,1],[72,6]];
+const DO = [48,55,64], SOL = [43,55,59], FA = [41,57,60], SOL7 = [43,53,59];
+const ACORDES = [DO,DO,DO,DO,SOL,SOL,DO,DO,FA,FA,DO,DO,FA,FA,DO,DO,SOL,SOL7,DO,DO,DO,SOL7,DO,DO]; // uno cada 3 corcheas
+const CORCHEA = .44, VUELTA = 76 * CORCHEA;
+let audio = null, pista = null, proxima = 0, suena = false, musicaElegida = false;
+
+function campanita(c, salida, midi, t, fuerza, largo) {
+  const f = 440 * 2 ** ((midi - 69) / 12);
+  [[1, 1, 1], [2, .22, .6], [4.02, .1, .25]].forEach(([armonico, nivel, dura]) => {
+    const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = f * armonico;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(fuerza * nivel, t + .006);
+    g.gain.exponentialRampToValueAtTime(.0001, t + largo * dura);
+    o.connect(g).connect(salida); o.start(t); o.stop(t + largo * dura + .02);
+  });
+}
+function tocarVuelta(c, salida, t0) {
+  let t = t0;
+  MELODIA.forEach(([n, d]) => { campanita(c, salida, n, t, .3, 1.1 + d * .4); t += d * CORCHEA; });
+  ACORDES.forEach((a, i) => a.forEach((n, k) => campanita(c, salida, n, t0 + (i * 3 + k) * CORCHEA, .1, 1.5)));
+}
+function ponerMusica(si) {
+  if (!CONFIG.musica.activa) return;
+  suena = si;
+  $('musica').setAttribute('aria-pressed', si);
+  if (CONFIG.musica.archivo) {
+    pista ??= Object.assign(new Audio(CONFIG.musica.archivo), { loop: true, volume: CONFIG.musica.volumen });
+    si ? pista.play().catch(() => {}) : pista.pause();
+    return;
+  }
+  const Contexto = window.AudioContext || window.webkitAudioContext;
+  if (!Contexto) return;
+  if (!audio) {
+    audio = new Contexto();
+    const volumen = audio.createGain();
+    volumen.gain.value = CONFIG.musica.volumen;
+    volumen.connect(audio.destination);
+    proxima = audio.currentTime + .5;
+    const programar = () => { if (audio.currentTime > proxima - 3) { tocarVuelta(audio, volumen, proxima); proxima += VUELTA; } };
+    programar(); setInterval(programar, 1000);
+  }
+  si ? audio.resume() : audio.suspend();
+}
+$('musica').onclick = () => { musicaElegida = true; ponerMusica(!suena); };
+// Se pausa sola al salir hacia la tienda o WhatsApp, y sigue al volver
+document.addEventListener('visibilitychange', () => {
+  if (!suena) return;
+  if (pista) document.hidden ? pista.pause() : pista.play().catch(() => {});
+  if (audio) document.hidden ? audio.suspend() : audio.resume();
+});
 
 /* --- Destellos: gotitas de aceite y hojitas doradas --- */
 const lienzo = $('destellos'), ctx = lienzo.getContext('2d');

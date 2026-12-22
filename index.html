@@ -644,7 +644,12 @@
             document.getElementById('titulo-carrito').textContent = 'Pedido revendedor';
         }
 
-        cargarCatalogo();
+        // Permite abrir la tienda con una búsqueda hecha: ?buscar=tilimuqui
+        const buscado = new URLSearchParams(location.search).get('buscar');
+        if (buscado) document.getElementById('buscador-catalogo').value = buscado;
+        cargarCatalogo().then(() => {
+            if (buscado) document.querySelector('.buscador-productos').scrollIntoView();
+        });
         actualizar();
     </script>
 </body>

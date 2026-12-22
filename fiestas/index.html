@@ -354,10 +354,10 @@ const CONFIG = {
   descuento: { activo: false, codigo: '', texto: 'Tu código de descuento para estas fiestas' },
 
   // MÚSICA: arranca al tocar "Abrir tarjeta". activa: false la saca por completo
-  //   volumen: de 0 a 1
-  //   archivo: '' toca "Noche de Paz" en cajita de música (dominio público, sin archivos).
-  //            Para usar otra: 'musica.mp3' en esta misma carpeta (que tenga los derechos libres)
-  musica: { activa: true, volumen: 0.5, archivo: '' },
+  //   archivo: "Noche de Paz" en cajita de música (melodía de dominio público).
+  //            Para usar otra, subí el MP3 a esta misma carpeta y poné acá su nombre
+  //   volumen: de 0 a 1 (en iPhone manda siempre el volumen del teléfono)
+  musica: { activa: true, archivo: 'noche-de-paz.mp3', volumen: 1 },
 
   // DESEOS: se muestra uno al azar
   deseos: [
@@ -560,59 +560,25 @@ $('copiar').onclick = async () => {
 };
 
 /* --- Música --- */
-// "Noche de Paz" (F. X. Gruber, 1818): [nota MIDI, duración en corcheas]
-const MELODIA = [[79,1.5],[81,.5],[79,1],[76,3],[79,1.5],[81,.5],[79,1],[76,3],[86,2],[86,1],[83,3],[84,2],[84,1],[79,3],
-  [81,2],[81,1],[84,1.5],[83,.5],[81,1],[79,1.5],[81,.5],[79,1],[76,3],[81,2],[81,1],[84,1.5],[83,.5],[81,1],[79,1.5],[81,.5],[79,1],[76,3],
-  [86,2],[86,1],[89,1.5],[86,.5],[83,1],[84,3],[88,3],[84,1.5],[79,.5],[76,1],[79,1.5],[77,.5],[74,1],[72,6]];
-const DO = [48,55,64], SOL = [43,55,59], FA = [41,57,60], SOL7 = [43,53,59];
-const ACORDES = [DO,DO,DO,DO,SOL,SOL,DO,DO,FA,FA,DO,DO,FA,FA,DO,DO,SOL,SOL7,DO,DO,DO,SOL7,DO,DO]; // uno cada 3 corcheas
-const CORCHEA = .44, VUELTA = 76 * CORCHEA;
-let audio = null, pista = null, proxima = 0, suena = false, musicaElegida = false;
+// Es un archivo de audio común para que suene en todos los celulares,
+// incluso en iPhone con el modo silencio puesto.
+let suena = false, musicaElegida = false;
+const pista = CONFIG.musica.activa ? new Audio(CONFIG.musica.archivo) : null;
+if (pista) { pista.preload = 'auto'; pista.loop = true; pista.volume = CONFIG.musica.volumen; }
 
-function campanita(c, salida, midi, t, fuerza, largo) {
-  const f = 440 * 2 ** ((midi - 69) / 12);
-  [[1, 1, 1], [2, .22, .6], [4.02, .1, .25]].forEach(([armonico, nivel, dura]) => {
-    const o = c.createOscillator(), g = c.createGain();
-    o.frequency.value = f * armonico;
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(fuerza * nivel, t + .006);
-    g.gain.exponentialRampToValueAtTime(.0001, t + largo * dura);
-    o.connect(g).connect(salida); o.start(t); o.stop(t + largo * dura + .02);
-  });
-}
-function tocarVuelta(c, salida, t0) {
-  let t = t0;
-  MELODIA.forEach(([n, d]) => { campanita(c, salida, n, t, .3, 1.1 + d * .4); t += d * CORCHEA; });
-  ACORDES.forEach((a, i) => a.forEach((n, k) => campanita(c, salida, n, t0 + (i * 3 + k) * CORCHEA, .1, 1.5)));
-}
+function pintarMusica() { $('musica').setAttribute('aria-pressed', suena); }
 function ponerMusica(si) {
-  if (!CONFIG.musica.activa) return;
+  if (!pista) return;
   suena = si;
-  $('musica').setAttribute('aria-pressed', si);
-  if (CONFIG.musica.archivo) {
-    pista ??= Object.assign(new Audio(CONFIG.musica.archivo), { loop: true, volume: CONFIG.musica.volumen });
-    si ? pista.play().catch(() => {}) : pista.pause();
-    return;
-  }
-  const Contexto = window.AudioContext || window.webkitAudioContext;
-  if (!Contexto) return;
-  if (!audio) {
-    audio = new Contexto();
-    const volumen = audio.createGain();
-    volumen.gain.value = CONFIG.musica.volumen;
-    volumen.connect(audio.destination);
-    proxima = audio.currentTime + .5;
-    const programar = () => { if (audio.currentTime > proxima - 3) { tocarVuelta(audio, volumen, proxima); proxima += VUELTA; } };
-    programar(); setInterval(programar, 1000);
-  }
-  si ? audio.resume() : audio.suspend();
+  pintarMusica();
+  // Si el celular no la deja arrancar, el botón queda tachado y se puede tocar para prenderla
+  if (si) pista.play().catch(e => { if (e.name !== 'AbortError') { suena = false; pintarMusica(); } });
+  else pista.pause();
 }
 $('musica').onclick = () => { musicaElegida = true; ponerMusica(!suena); };
 // Se pausa sola al salir hacia la tienda o WhatsApp, y sigue al volver
 document.addEventListener('visibilitychange', () => {
-  if (!suena) return;
-  if (pista) document.hidden ? pista.pause() : pista.play().catch(() => {});
-  if (audio) document.hidden ? audio.suspend() : audio.resume();
+  if (suena) document.hidden ? pista.pause() : pista.play().catch(() => { suena = false; pintarMusica(); });
 });
 
 /* --- Destellos: gotitas de aceite y hojitas doradas --- */
